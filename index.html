@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Практика 2. Как награда влияет на захват кубика роботом Franka Panda</title>
+<style>
+:root{color-scheme:light;--ink:#1f2328;--line:#d1d9e0;--pale:#f6f8fa;--link:#0969da}
+*{box-sizing:border-box}
+body{margin:0;background:white;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif}
+main{max-width:1050px;margin:26px auto 48px;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+header{display:flex;justify-content:space-between;align-items:center;gap:15px;border-bottom:1px solid var(--line);padding:14px 26px;font-size:14px;font-weight:600}
+header span{display:flex;gap:9px;align-items:center}
+article{padding:26px 36px 38px}
+p,ul,ol,.scroll,pre,details{margin:0 0 16px}
+li+li{margin-top:6px}ul,ol{padding-left:27px}
+h1,h2,h3{font-weight:600;line-height:1.25;letter-spacing:-.018em;margin:25px 0 16px}
+h1,h2{padding-bottom:.3em;border-bottom:1px solid var(--line);scroll-margin:20px}
+h1{font-size:32px;margin-top:0}h2{font-size:24px}h3{font-size:20px}
+a{color:var(--link);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+.scroll,pre{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:15px;line-height:1.45;font-variant-numeric:tabular-nums}
+th,td{border:1px solid var(--line);padding:9px 12px}
+tr:nth-child(even),pre,code{background:var(--pale)}
+th{font-weight:600}td[style*="right"]{white-space:nowrap}
+code{font:85% Consolas,monospace;border-radius:5px;padding:.2em .4em;overflow-wrap:anywhere}
+pre{border-radius:6px;line-height:1.5;padding:16px}
+pre code{padding:0}details summary{font-weight:600;cursor:pointer;color:var(--link);margin-bottom:14px}
+@media(max-width:1050px){main{margin:0;border:0}article{padding:22px}header{padding:13px 22px}}
+@media(max-width:600px){body{font-size:15px}h1{font-size:25px}h2{font-size:21px}article{padding:20px 16px}header{padding:13px 16px}th,td{padding:8px}table{min-width:720px;font-size:14px}}
+</style>
+</head>
+<body>
+<main>
+<header><span><svg width="17" height="17" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.45" aria-hidden="true"><path d="M9 5Q5 2 1 4V15Q5 13 9 16Q13 13 17 15V4Q13 2 9 5V16"/></svg>README</span><a href="README.md" download>Скачать Markdown</a></header>
+<article>
+<h1>Практика 2. Как награда влияет на захват кубика роботом Franka Panda</h1>
+<p><strong>Physical AI · Архитектура решений</strong><br />
+PandaPickCube · MuJoCo · PPO · 5 запусков обучения · 50 проверочных эпизодов</p>
+<p><a href="#2-результаты-обучения">Результаты обучения</a> · <a href="HYPOTHESIS.md">Гипотеза до запуска</a> · <a href="experiments.py">Код экспериментов</a> · <a href="#6-воспроизведение">Воспроизведение</a></p>
+<p>Робот Franka Panda должен захватить кубик, поднять его и удержать у цели. В пяти экспериментах я проверил, как на поведение робота влияют число параллельных сред и веса отдельных слагаемых награды. В каждом опыте относительно базовой конфигурации менялся один параметр.</p>
+<p><strong>Главный результат.</strong> При увеличении веса исходной позы награда выросла с 286,39 до 3 626,24. Робот почти перестал двигаться. Даже в момент максимального сближения захват оставался в среднем в 35,83 см от кубика. У базовой модели это расстояние составляло 4,19 см. За 61 итерацию ни одна модель не освоила доставку.</p>
+<h2 id="1-условия-эксперимента">1. Условия эксперимента</h2>
+<p>Обучение проходило в Windows на CPU. Использована версия PandaPickCube для нативного MuJoCo с NumPy. Политика PPO управляет семью суставами и захватом напрямую. Все пять запусков сокращены до <strong>61 итерации</strong>. В исходном проекте курса по умолчанию задана 1001 итерация.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Параметр</th>
+<th>Роль в обучении</th>
+<th>Файл и способ изменения</th>
+<th>Значение по умолчанию в курсе</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>num_envs</code></td>
+<td>Число сред для одновременного сбора опыта</td>
+<td><a href="train.py">train.py</a>, флаг <code>--num_envs</code>. Выбор числа сред в <a href="device_utils.py">device_utils.py</a>, <code>default_num_envs()</code></td>
+<td>64 на CPU и MPS, 4096 на CUDA</td>
+</tr>
+<tr>
+<td><code>learning_rate</code></td>
+<td>Начальный размер шага оптимизатора PPO</td>
+<td><a href="config.py">config.py</a>, <code>build_runner_cfg()</code>, ключ <code>algorithm.learning_rate</code></td>
+<td>0,001, адаптивное расписание</td>
+</tr>
+<tr>
+<td><code>max_iters</code></td>
+<td>Число циклов сбора опыта и обновления политики</td>
+<td><a href="train.py">train.py</a>, флаг <code>--max_iters</code></td>
+<td>1001</td>
+</tr>
+<tr>
+<td><code>gripper_box</code></td>
+<td>Вес награды за приближение захвата к кубику</td>
+<td><a href="config.py">config.py</a>, <code>BASE["gripper_box"]</code>. В Playground — <code>env_cfg.reward_config.scales.gripper_box</code></td>
+<td>4,0</td>
+</tr>
+</tbody>
+</table></div>
+<p>Для каждого запуска использован seed 1. За одну итерацию PPO собирал 40 шагов на среду. При 64 средах модель получила 61 × 64 × 40 = 156 160 переходов, при 32 средах — 78 080. Остальные настройки сети и алгоритма совпадали.</p>
+<h2 id="2-результаты-обучения">2. Результаты обучения</h2>
+<p><strong>mean_reward</strong> — последнее значение <code>Train/mean_reward</code> в TensorBoard, среднее по 100 завершённым эпизодам обучения. <strong>SR</strong> — число успешных доставок из десяти проверочных эпизодов. Доставка засчитывается, если в конце эпизода расстояние от центра кубика до цели строго меньше 5 см. Изменения обеих метрик рассчитаны относительно <code>baseline</code> до округления.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Запуск</th>
+<th>Изменение</th>
+<th style="text-align: right;">mean_reward</th>
+<th style="text-align: right;">Δ награды</th>
+<th style="text-align: right;">SR</th>
+<th style="text-align: right;">Δ SR, п. п.</th>
+<th style="text-align: right;">Время, мин:с</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>baseline</code></td>
+<td>Исходные параметры</td>
+<td style="text-align: right;">286,39</td>
+<td style="text-align: right;">0,00</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">01:23</td>
+</tr>
+<tr>
+<td><code>half_envs</code></td>
+<td>Число сред 64 → 32</td>
+<td style="text-align: right;">201,72</td>
+<td style="text-align: right;">−84,67</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">00:46</td>
+</tr>
+<tr>
+<td><code>box_target_strong</code></td>
+<td>Вес доставки 8 → 40</td>
+<td style="text-align: right;">291,22</td>
+<td style="text-align: right;">+4,83</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">11:27</td>
+</tr>
+<tr>
+<td><code>qpos_strong</code></td>
+<td>Вес исходной позы 0,3 → 30</td>
+<td style="text-align: right;">3 626,24</td>
+<td style="text-align: right;">+3 339,85</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">01:13</td>
+</tr>
+<tr>
+<td><code>no_floor_collision_x10</code></td>
+<td>Вес отсутствия контакта с полом 0,25 → 2,5</td>
+<td style="text-align: right;">446,44</td>
+<td style="text-align: right;">+160,05</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">0</td>
+<td style="text-align: right;">01:10</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Динамика обучения.</strong> Первые эпизоды завершились на итерации с индексом 3. В базовом запуске награда выросла с 74,66 до максимума 298,12 на итерации 52, затем колебалась около 290. При 32 средах кривая сначала шла рядом с базовой, после 15-й итерации рост замедлился, а к концу обучения награда держалась около 200.</p>
+<p>Время в таблице округлено до секунды. В опыте <code>box_target_strong</code> одна итерация с индексом 52 заняла 597,91 с. Из них 596,29 с пришлось на обновление PPO. Причина задержки неизвестна, поэтому по этому запуску нельзя судить о влиянии веса награды на скорость обучения.</p>
+<h2 id="3-проверка-поведения-в-одинаковых-сценах">3. Проверка поведения в одинаковых сценах</h2>
+<p>Для каждой политики я использовал одинаковые положения кубика и цели с seed от 42 до 51. Эпизод длился 150 шагов. При проверке всех моделей применялись исходные веса награды.</p>
+<p><strong>Награда проверки</strong> — средняя сумма баллов за эпизод. <strong>Сближение</strong> фиксируется, когда расстояние от захвата до центра кубика становится меньше 1,2 см. С этого момента активируется бонус за движение кубика к цели. <strong>Подъём</strong> засчитывается, если центр кубика оказался выше 20 см. Зазор показывает среднее минимальное расстояние от захвата до кубика за эпизод, ошибка доставки — среднее расстояние от кубика до цели в конце эпизода.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Модель</th>
+<th style="text-align: right;">Награда проверки</th>
+<th style="text-align: right;">Сближения</th>
+<th style="text-align: right;">Подъёмы</th>
+<th style="text-align: right;">Зазор, см</th>
+<th style="text-align: right;">Ошибка доставки, см</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Базовая модель</td>
+<td style="text-align: right;">326,88</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">4,19</td>
+<td style="text-align: right;">41,58</td>
+</tr>
+<tr>
+<td>32 среды</td>
+<td style="text-align: right;">277,53</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">5,06</td>
+<td style="text-align: right;">40,78</td>
+</tr>
+<tr>
+<td>Доставка ×5</td>
+<td style="text-align: right;">323,02</td>
+<td style="text-align: right;">2/10</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">4,62</td>
+<td style="text-align: right;">44,06</td>
+</tr>
+<tr>
+<td>Исходная поза ×100</td>
+<td style="text-align: right;">106,06</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">35,83</td>
+<td style="text-align: right;">38,63</td>
+</tr>
+<tr>
+<td>Без контакта с полом ×10</td>
+<td style="text-align: right;">105,81</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">0/10</td>
+<td style="text-align: right;">21,87</td>
+<td style="text-align: right;">38,63</td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>Базовая модель.</strong> Рука двигалась к кубику, но не смогла его захватить. Максимальная высота центра кубика составила 3,70 см при начальных 3 см.</li>
+<li><strong>32 среды.</strong> Обучение заняло на 37,53 с меньше. Средний зазор увеличился на 0,87 см.</li>
+<li><strong>Доставка ×5.</strong> В сценах 48 и 49 захват преодолел порог сближения. В сцене 48 кубик поднялся до 6,22 см, но робот его не удержал.</li>
+<li><strong>Исходная поза ×100.</strong> Средняя норма отклонения семи суставов от начального положения снизилась с 1,85 до 0,12 рад. Кубик остался на месте.</li>
+<li><strong>Без контакта с полом ×10.</strong> Кисть и пальцы ни разу не коснулись пола. Захват останавливался в среднем в 21,87 см от кубика.</li>
+</ul>
+<h2 id="4-самостоятельный-эксперимент">4. Самостоятельный эксперимент</h2>
+<p><strong>Гипотеза.</strong> <a href="HYPOTHESIS.md">До запуска</a> я предположил, что усиление награды за отсутствие контакта с полом повысит <code>mean_reward</code> как минимум на 100 баллов, а число доставок изменится максимум на одну из десяти.</p>
+<p><strong>Изменение.</strong> В <a href="config.py">config.py</a> функция <code>reward_scales()</code> для <code>no_floor_collision_x10</code> меняет один вес с 0,25 до 2,5. В исходной среде курса этому соответствует строка перед <code>registry.load()</code> в <code>train.py</code>.</p>
+<pre><code class="language-python">env_cfg.reward_config.scales.no_floor_collision = 2.5
+</code></pre>
+<p><strong>Результат.</strong> Награда выросла на 160,05 балла. Доля шагов без касания пола в проверочных эпизодах увеличилась с 31,93% до 100%. Число доставок осталось на уровне 0/10.</p>
+<p><strong>Сопоставление с прогнозом.</strong> Оба численных условия выполнены. При нулевом результате базовой модели оценить возможное снижение SR нельзя.</p>
+<p><strong>Объяснение.</strong> За 150 шагов без касаний пола прибавка на неизменной траектории может достигать 150 × (2,5 − 0,25) = 337,5 балла. Робот получает этот бонус даже с пустым захватом. В проверочных сценах он избегал пола, но ни разу не достиг порога сближения с кубиком.</p>
+<h2 id="5-вывод">5. Вывод</h2>
+<p>Сильнее всего награду изменил вес удержания исходной позы, давший прирост 3 339,85 балла. Этот вспомогательный бонус можно получать на каждом шаге, практически не двигая рукой. Увеличение веса доставки дало лишь 4,83 балла, поскольку для получения бонуса нужно сначала точно подвести захват к кубику. При сокращении числа сред вдвое модель собрала вдвое меньше переходов и потеряла 84,67 балла. По доле доставок все варианты равны — за 61 итерацию ни один из них не решил задачу.</p>
+<h2 id="6-воспроизведение">6. Воспроизведение</h2>
+<p>Команды выполняются из корня репозитория в PowerShell. Для чтения отчёта можно открыть <code>index.html</code> в браузере. Данные повторных запусков создаются локально в <code>runs/</code> и <code>reproduced/</code>.</p>
+<h3>Проверка проекта</h3>
+<p>Для проверки конфигураций, расчётов и ссылок достаточно стандартной библиотеки Python.</p>
+<pre><code class="language-powershell">python -m unittest -v test_results
+</code></pre>
+<h3>Установка окружения</h3>
+<p>Проверено на Windows с Python 3.13, PyTorch 2.8.0, MuJoCo 3.5.0 и RSL-RL 5.5.2. Нужны Git и доступ к сети для первой загрузки модели робота. Пакет Playground используется для получения XML сцены.</p>
+<pre><code class="language-powershell">py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m pip install --no-deps playground==0.1.0
+</code></pre>
+<h3>Повтор пяти опытов</h3>
+<pre><code class="language-powershell">python experiments.py baseline half_envs box_target_strong qpos_strong no_floor_collision_x10
+python collect_results.py
+python evaluate.py
+python summarize.py
+</code></pre>
+<ol>
+<li><a href="experiments.py">experiments.py</a> готовит сцену и запускает обучение каждой политики с нуля. Существующие папки с запусками защищены от перезаписи.</li>
+<li><a href="collect_results.py">collect_results.py</a> извлекает настройки и историю обучения из журналов TensorBoard.</li>
+<li><a href="evaluate.py">evaluate.py</a> загружает <code>model_60.pt</code> для каждого варианта и с помощью <a href="inference.py">inference.py</a> проверяет десять эпизодов.</li>
+<li><a href="summarize.py">summarize.py</a> сверяет начальные сцены и пересчитывает сводную таблицу. Итог сохраняется в <code>reproduced/summary.csv</code>.</li>
+</ol>
+<details>
+<summary>Точные изменения кода и команды обучения</summary>
+<p>В локальной версии <a href="train.py">train.py</a> передаёт имя запуска в <a href="config.py">config.py</a>. В таблице приведены эквивалентные изменения исходного проекта курса перед <code>registry.load()</code>. Каждая строка применяется независимо.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Запуск</th>
+<th>Строка кода</th>
+<th>Параметр командной строки</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>baseline</code></td>
+<td>—</td>
+<td><code>--num_envs 64</code></td>
+</tr>
+<tr>
+<td><code>half_envs</code></td>
+<td>—</td>
+<td><code>--num_envs 32</code></td>
+</tr>
+<tr>
+<td><code>box_target_strong</code></td>
+<td><code>env_cfg.reward_config.scales.box_target = 40.0</code></td>
+<td><code>--num_envs 64</code></td>
+</tr>
+<tr>
+<td><code>qpos_strong</code></td>
+<td><code>env_cfg.reward_config.scales.robot_target_qpos = 30.0</code></td>
+<td><code>--num_envs 64</code></td>
+</tr>
+<tr>
+<td><code>no_floor_collision_x10</code></td>
+<td><code>env_cfg.reward_config.scales.no_floor_collision = 2.5</code></td>
+<td><code>--num_envs 64</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Для отдельных запусков вместо <code>experiments.py</code> выполните нужную команду обучения после подготовки сцены.</p>
+<pre><code class="language-powershell">python device_utils.py
+python train.py --exp_name baseline --max_iters 61 --num_envs 64 --seed 1 --save_interval 50
+python train.py --exp_name half_envs --max_iters 61 --num_envs 32 --seed 1 --save_interval 50
+python train.py --exp_name box_target_strong --max_iters 61 --num_envs 64 --seed 1 --save_interval 50
+python train.py --exp_name qpos_strong --max_iters 61 --num_envs 64 --seed 1 --save_interval 50
+python train.py --exp_name no_floor_collision_x10 --max_iters 61 --num_envs 64 --seed 1 --save_interval 50
+</code></pre>
+<p>Проверка базовой политики и просмотр кривых обучения.</p>
+<pre><code class="language-powershell">python inference.py --checkpoint runs/baseline/model_60.pt --episodes 10 --seed 42
+tensorboard --logdir runs
+</code></pre>
+</details>
+<h2 id="исходные-материалы">Исходные материалы</h2>
+<p><a href="https://github.com/novikov-denis/ap-physicalai-1/tree/7b619089325f4f4abf04c5712b473fbce113ffc0">Учебный проект PandaPickCube</a> · <a href="https://pypi.org/project/playground/0.1.0/">MuJoCo Playground 0.1.0</a> · <a href="https://github.com/google-deepmind/mujoco_menagerie/tree/1b86ece576591213e2b666ebf59508454200ca97/franka_emika_panda">Модель Franka Panda из MuJoCo Menagerie</a></p>
+</article></main>
+</body></html>

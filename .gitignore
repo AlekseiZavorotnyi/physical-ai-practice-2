@@ -1,0 +1,25 @@
+# Локальная среда и временные файлы
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+.vscode/
+.idea/
+.ipynb_checkpoints/
+.DS_Store
+Thumbs.db
+
+# Журналы и веса при повторном обучении
+runs/
+logs/
+reproduced/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.log
+*.zip
+events.out.tfevents.*
+.scene/

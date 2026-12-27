@@ -1,0 +1,6 @@
+mujoco==3.5.0
+numpy==2.3.5
+torch==2.8.0
+tensordict==0.10.0
+rsl-rl-lib==5.5.2
+tensorboard==2.22.0
